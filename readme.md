@@ -17,13 +17,13 @@ The software has two primary objectives:
 Installation
 ------------
 
-The default installation of the developmental version of Dymos will install the minimum number of prerequisites:
+To install the latest release of Dymos from PyPI with its required dependencies:
 
 ```
 python -m pip install dymos
 ```
 
-More advanced installation instructions are available [here](https://openmdao.github.io/dymos/installation.html).
+See the [installation guide](https://openmdao.github.io/dymos/installation.html) for optional dependencies and developer installation.
 
 Citation
 --------
@@ -51,11 +51,7 @@ If you use Dymos in your work, please cite:
 Documentation
 -------------
 
-Documentation for the current development version of Dymos is available at
-[https://openmdao.github.io/dymos/](https://openmdao.github.io/dymos/) as well as on the OpenMDAO web site:
-[https://openmdao.org/dymos/docs/latest/](https://openmdao.org/dymos/docs/latest/).
-Archived versions for recent releases will also be found here:
-[https://openmdao.org/dymos-documentation/](https://openmdao.org/dymos-documentation/)
+See the [Dymos documentation](https://openmdao.github.io/dymos/) for installation, examples, and API reference.
 
 Defining Ordinary Differential Equations
 ----------------------------------------
