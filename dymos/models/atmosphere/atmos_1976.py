@@ -1478,10 +1478,12 @@ class USatm1976Comp(om.ExplicitComponent):
         self.add_output('pres', val=1. * np.ones(nn), units='psi')
         self.add_output('rho', val=1. * np.ones(nn), units='slug/ft**3')
         self.add_output('viscosity', val=1. * np.ones(nn), units='lbf*s/ft**2')
-        self.add_output('drhos_dh', val=1. * np.ones(nn), units='slug/ft**4')
+        self.add_output('drhos_dh', val=1. * np.ones(nn), units='slug/ft**4',
+                        desc='Derivative of rho with respect to the input altitude h')
         self.add_output('sos', val=1 * np.ones(nn), units='ft/s')
         if output_dsos_dh:
-            self.add_output('dsos_dh', val=1 * np.ones(nn), units='1/s')
+            self.add_output('dsos_dh', val=1 * np.ones(nn), units='1/s',
+                            desc='Derivative of sos with respect to the input altitude h')
 
         arange = np.arange(nn, dtype=int)
         self.declare_partials(['temp', 'pres', 'rho', 'viscosity', 'drhos_dh', 'sos'], 'h',
@@ -1502,9 +1504,11 @@ class USatm1976Comp(om.ExplicitComponent):
         """
         table_points = USatm1976Data.alt
         h = inputs['h']
+        dz_dh = 1.0
         output_dsos_dh = self.options['output_dsos_dh']
 
         if self._geodetic:
+            dz_dh = (self._R0 / (self._R0 + h)) ** 2
             h = h / (self._R0 + h) * self._R0  # Equation 19 from the original standard.
 
         # From this point forward, h is geopotential altitude (z in the original reference).
@@ -1522,7 +1526,7 @@ class USatm1976Comp(om.ExplicitComponent):
 
         coeffs = USatm1976Data.akima_rho[idx]
         outputs['rho'] = coeffs[:, 0] + dx * (coeffs[:, 1] + dx * (coeffs[:, 2] + dx * coeffs[:, 3]))
-        outputs['drhos_dh'] = coeffs[:, 1] + dx * (2.0 * coeffs[:, 2] + 3.0 * coeffs[:, 3] * dx)
+        outputs['drhos_dh'] = (coeffs[:, 1] + dx * (2.0 * coeffs[:, 2] + 3.0 * coeffs[:, 3] * dx)) * dz_dh
 
         coeffs = USatm1976Data.akima_viscosity[idx]
         outputs['viscosity'] = coeffs[:, 0] + dx * (coeffs[:, 1] + dx * (coeffs[:, 2] + dx * coeffs[:, 3]))
@@ -1531,7 +1535,7 @@ class USatm1976Comp(om.ExplicitComponent):
         if output_dsos_dh:
             coeffs = USatm1976Data.akima_dT[idx]
             dT_dh = (coeffs[:, 0] + dx * (coeffs[:, 1] + dx * (coeffs[:, 2] + dx * coeffs[:, 3]))).ravel()
-            outputs['dsos_dh'] = (0.5 / np.sqrt(self._K * T) * dT_dh * self._K)
+            outputs['dsos_dh'] = (0.5 / np.sqrt(self._K * T) * dT_dh * self._K) * dz_dh
 
     def compute_partials(self, inputs, partials):
         """
@@ -1551,6 +1555,7 @@ class USatm1976Comp(om.ExplicitComponent):
 
         if self._geodetic:
             dz_dh = (self._R0 / (self._R0 + h)) ** 2
+            d2z_dh2 = -2.0 * dz_dh / (self._R0 + h)
             h = h / (self._R0 + h) * self._R0  # Equation 19 from the original standard.
 
         # From this point forward, h is geopotential altitude (z in the original reference).
@@ -1568,12 +1573,10 @@ class USatm1976Comp(om.ExplicitComponent):
 
         coeffs = USatm1976Data.akima_rho[idx]
         drho_dh = coeffs[:, 1] + dx * (2.0 * coeffs[:, 2] + 3.0 * coeffs[:, 3] * dx)
+        d2rho_dh2 = 2.0 * coeffs[:, 2] + 6.0 * coeffs[:, 3] * dx
 
         coeffs = USatm1976Data.akima_viscosity[idx]
         dvisc_dh = coeffs[:, 1] + dx * (2.0 * coeffs[:, 2] + 3.0 * coeffs[:, 3] * dx)
-
-        coeffs = USatm1976Data.akima_drho[idx]
-        d2rho_dh2 = coeffs[:, 1] + dx * (2.0 * coeffs[:, 2] + 3.0 * coeffs[:, 3] * dx)
 
         partials['temp', 'h'][...] = dT_dh.ravel()
         partials['pres', 'h'][...] = dP_dh.ravel()
@@ -1585,7 +1588,7 @@ class USatm1976Comp(om.ExplicitComponent):
             coeffs = USatm1976Data.akima_dT[idx]
             _dT_dh = (coeffs[:, 0] + dx * (coeffs[:, 1] + dx * (coeffs[:, 2] + dx * coeffs[:, 3]))).ravel()
             d2T_dh2 = (coeffs[:, 1] + dx * (2.0 * coeffs[:, 2] + 3.0 * coeffs[:, 3] * dx)).ravel()
-            partials['dsos_dh', 'h'] = 0.5 * np.sqrt(self._K / T) * (d2T_dh2 - 0.5 * dT_dh**2 / T)
+            partials['dsos_dh', 'h'] = 0.5 * np.sqrt(self._K / T) * (d2T_dh2 - 0.5 * _dT_dh * dT_dh / T)
 
         if self._geodetic:
             partials['sos', 'h'][...] *= dz_dh
@@ -1593,9 +1596,11 @@ class USatm1976Comp(om.ExplicitComponent):
             partials['viscosity', 'h'][...] *= dz_dh
             partials['rho', 'h'][...] *= dz_dh
             partials['pres', 'h'][...] *= dz_dh
-            partials['drhos_dh', 'h'][...] *= dz_dh ** 2
+            # The outputs drhos_dh and dsos_dh contain dz_dh, which itself varies with h.
+            partials['drhos_dh', 'h'][...] = d2rho_dh2 * dz_dh ** 2 + drho_dh * d2z_dh2
             if output_dsos_dh:
                 partials['dsos_dh', 'h'] *= dz_dh ** 2
+                partials['dsos_dh', 'h'] += 0.5 * np.sqrt(self._K / T) * _dT_dh * d2z_dh2
 
 
 def _build_akima_coefs(out_stream=sys.stdout):
